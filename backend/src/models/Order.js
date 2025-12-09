@@ -77,7 +77,7 @@ const orderSchema = new mongoose.Schema({
   // Thông tin thanh toán
   paymentMethod: {
     type: String,
-    enum: ['qr_code', 'cod', 'bank_transfer'],
+    enum: ['qr_code', 'cod', 'bank_transfer', 'blockchain'],
     required: [true, 'Vui lòng chọn phương thức thanh toán']
   },
   paymentStatus: {
@@ -94,7 +94,26 @@ const orderSchema = new mongoose.Schema({
       bank: String
     },
     paidAt: Date,
-    refundedAt: Date
+    refundedAt: Date,
+    // Blockchain payment details
+    blockchain: {
+      network: String,
+      networkName: String,
+      chainId: Number,
+      symbol: String,
+      receiverAddress: String,
+      amount: String,
+      amountWei: String,
+      tokenAddress: String,
+      paymentReference: String,
+      transactionHash: String,
+      blockNumber: Number,
+      fromAddress: String,
+      confirmedAt: Date,
+      explorerUrl: String,
+      conversionRate: String,
+      expiresAt: Date
+    }
   },
   
   // Trạng thái đơn hàng

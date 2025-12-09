@@ -158,6 +158,62 @@ export const cancelPayment = createAsyncThunk(
   }
 );
 
+// Blockchain payment async thunks
+export const getBlockchainNetworks = createAsyncThunk(
+  'orders/getBlockchainNetworks',
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await paymentAPI.getBlockchainNetworks();
+      return response.data.data.networks;
+    } catch (error) {
+      const message = error.response?.data?.message || 'Không thể tải danh sách mạng blockchain';
+      return rejectWithValue(message);
+    }
+  }
+);
+
+export const generateBlockchainPayment = createAsyncThunk(
+  'orders/generateBlockchainPayment',
+  async ({ orderId, network, token }, { rejectWithValue }) => {
+    try {
+      const response = await paymentAPI.generateBlockchainPayment(orderId, { network, token });
+      return response.data.data;
+    } catch (error) {
+      const message = error.response?.data?.message || 'Không thể tạo thanh toán blockchain';
+      toast.error(message);
+      return rejectWithValue(message);
+    }
+  }
+);
+
+export const verifyBlockchainPayment = createAsyncThunk(
+  'orders/verifyBlockchainPayment',
+  async ({ orderId, transactionHash }, { rejectWithValue }) => {
+    try {
+      const response = await paymentAPI.verifyBlockchainPayment(orderId, transactionHash);
+      toast.success('Xác minh thanh toán blockchain thành công!');
+      return response.data.data;
+    } catch (error) {
+      const message = error.response?.data?.message || 'Xác minh thanh toán blockchain thất bại';
+      toast.error(message);
+      return rejectWithValue(message);
+    }
+  }
+);
+
+export const getBlockchainPaymentStatus = createAsyncThunk(
+  'orders/getBlockchainPaymentStatus',
+  async (orderId, { rejectWithValue }) => {
+    try {
+      const response = await paymentAPI.getBlockchainPaymentStatus(orderId);
+      return response.data.data;
+    } catch (error) {
+      const message = error.response?.data?.message || 'Không thể tải trạng thái thanh toán blockchain';
+      return rejectWithValue(message);
+    }
+  }
+);
+
 // Initial state
 const initialState = {
   // Orders
@@ -170,10 +226,16 @@ const initialState = {
   paymentStatus: null,
   paymentReceipt: null,
   
+  // Blockchain Payment
+  blockchainNetworks: [],
+  blockchainPayment: null,
+  blockchainPaymentStatus: null,
+  
   // UI state
   isLoading: false,
   isCreatingOrder: false,
   isProcessingPayment: false,
+  isProcessingBlockchain: false,
   error: null,
   
   // Pagination
@@ -210,6 +272,12 @@ const orderSlice = createSlice({
       state.paymentQR = null;
       state.paymentStatus = null;
       state.paymentReceipt = null;
+      state.blockchainPayment = null;
+      state.blockchainPaymentStatus = null;
+    },
+    clearBlockchainPayment: (state) => {
+      state.blockchainPayment = null;
+      state.blockchainPaymentStatus = null;
     },
     setPagination: (state, action) => {
       state.pagination = { ...state.pagination, ...action.payload };
@@ -358,6 +426,49 @@ const orderSlice = createSlice({
         // Clear payment data
         state.paymentQR = null;
         state.paymentStatus = null;
+      })
+      
+      // Blockchain Payment - Get Networks
+      .addCase(getBlockchainNetworks.fulfilled, (state, action) => {
+        state.blockchainNetworks = action.payload;
+      })
+      
+      // Blockchain Payment - Generate
+      .addCase(generateBlockchainPayment.pending, (state) => {
+        state.isProcessingBlockchain = true;
+        state.error = null;
+      })
+      .addCase(generateBlockchainPayment.fulfilled, (state, action) => {
+        state.isProcessingBlockchain = false;
+        state.blockchainPayment = action.payload;
+      })
+      .addCase(generateBlockchainPayment.rejected, (state, action) => {
+        state.isProcessingBlockchain = false;
+        state.error = action.payload;
+      })
+      
+      // Blockchain Payment - Verify
+      .addCase(verifyBlockchainPayment.pending, (state) => {
+        state.isProcessingBlockchain = true;
+        state.error = null;
+      })
+      .addCase(verifyBlockchainPayment.fulfilled, (state, action) => {
+        state.isProcessingBlockchain = false;
+        state.currentOrder = action.payload.order;
+        state.blockchainPaymentStatus = {
+          verified: true,
+          verification: action.payload.verification,
+          receipt: action.payload.receipt
+        };
+      })
+      .addCase(verifyBlockchainPayment.rejected, (state, action) => {
+        state.isProcessingBlockchain = false;
+        state.error = action.payload;
+      })
+      
+      // Blockchain Payment - Get Status
+      .addCase(getBlockchainPaymentStatus.fulfilled, (state, action) => {
+        state.blockchainPaymentStatus = action.payload;
       });
   },
 });
@@ -366,6 +477,7 @@ export const {
   clearError,
   clearCurrentOrder,
   clearPaymentData,
+  clearBlockchainPayment,
   setPagination,
   setUserOrdersPagination,
 } = orderSlice.actions;

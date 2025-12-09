@@ -3,7 +3,13 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { fetchCart } from '../store/slices/cartSlice';
-import { createOrder, generatePaymentQR } from '../store/slices/orderSlice';
+import { 
+  createOrder, 
+  generatePaymentQR,
+  generateBlockchainPayment,
+  verifyBlockchainPayment 
+} from '../store/slices/orderSlice';
+import BlockchainPayment from '../components/blockchain/BlockchainPayment';
 // import toast from 'react-hot-toast';
 
 const CheckoutPage = () => {
@@ -11,17 +17,19 @@ const CheckoutPage = () => {
   const navigate = useNavigate();
   const { items, totalAmount, isEmpty } = useSelector((state) => state.cart);
   const { isAuthenticated, user } = useSelector((state) => state.auth);
-  const { paymentQR } = useSelector((state) => state.orders);
+  const { paymentQR, blockchainPayment, isProcessingBlockchain } = useSelector((state) => state.orders);
   
   const [currentStep, setCurrentStep] = useState(1);
   const [orderCreated, setOrderCreated] = useState(false);
   const [createdOrder, setCreatedOrder] = useState(null);
+  const [selectedNetwork, setSelectedNetwork] = useState('sepolia');
+  const [selectedToken, setSelectedToken] = useState('ETH');
 
   const {
     register,
     handleSubmit,
     formState: { errors },
-    // watch,
+    watch,
   } = useForm({
     defaultValues: {
       firstName: user?.firstName || '',
@@ -36,6 +44,8 @@ const CheckoutPage = () => {
       notes: '',
     }
   });
+
+  const watchPaymentMethod = watch('paymentMethod');
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -72,7 +82,7 @@ const CheckoutPage = () => {
           district: data.district,
           ward: data.ward,
         },
-        paymentMethod: data.paymentMethod,
+        paymentMethod: data.paymentMethod === 'blockchain' ? 'blockchain' : data.paymentMethod,
         notes: data.notes,
         totalAmount: totalAmount,
       };
@@ -82,17 +92,44 @@ const CheckoutPage = () => {
       setOrderCreated(true);
       setCurrentStep(2);
 
-      // Generate payment QR if payment method is QR
+      // Generate payment based on method
       if (data.paymentMethod === 'qr') {
         await dispatch(generatePaymentQR({
           orderId: order._id,
           paymentMethod: 'qr'
+        })).unwrap();
+      } else if (data.paymentMethod === 'blockchain') {
+        await dispatch(generateBlockchainPayment({
+          orderId: order._id,
+          network: selectedNetwork,
+          token: selectedToken
         })).unwrap();
       }
 
     } catch (error) {
       // Error is handled by the slice
     }
+  };
+
+  // Handle blockchain payment completion
+  const handleBlockchainPaymentComplete = async (paymentResult) => {
+    if (!createdOrder || !paymentResult.transactionHash) return;
+
+    try {
+      await dispatch(verifyBlockchainPayment({
+        orderId: createdOrder._id,
+        transactionHash: paymentResult.transactionHash
+      })).unwrap();
+      
+      navigate(`/orders/${createdOrder._id}`);
+    } catch (error) {
+      // Error handled by slice
+    }
+  };
+
+  // Handle blockchain payment error
+  const handleBlockchainPaymentError = (error) => {
+    console.error('Blockchain payment error:', error);
   };
 
   const handlePaymentComplete = () => {
@@ -288,6 +325,7 @@ const CheckoutPage = () => {
                   <h2 className="text-xl font-bold text-earth-900 mb-6">Phương thức thanh toán</h2>
                   
                   <div className="space-y-4">
+                    {/* QR Code Payment */}
                     <label className="flex items-center p-4 border border-earth-300 rounded-xl cursor-pointer hover:border-warm-terracotta transition-colors duration-300">
                       <input
                         {...register('paymentMethod')}
@@ -303,6 +341,82 @@ const CheckoutPage = () => {
                           <span className="font-medium text-earth-900">Thanh toán QR Code</span>
                         </div>
                         <p className="text-sm text-earth-600 mt-1">Quét mã QR để thanh toán nhanh chóng</p>
+                      </div>
+                    </label>
+
+                    {/* Blockchain Payment */}
+                    <label className="flex items-start p-4 border border-earth-300 rounded-xl cursor-pointer hover:border-purple-500 transition-colors duration-300">
+                      <input
+                        {...register('paymentMethod')}
+                        type="radio"
+                        value="blockchain"
+                        className="w-5 h-5 text-purple-600 focus:ring-purple-500 mt-1"
+                      />
+                      <div className="ml-4 flex-1">
+                        <div className="flex items-center">
+                          <svg className="w-6 h-6 text-purple-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                          </svg>
+                          <span className="font-medium text-earth-900">Thanh toán Crypto</span>
+                          <span className="ml-2 px-2 py-0.5 bg-purple-100 text-purple-700 text-xs rounded-full">Mới</span>
+                        </div>
+                        <p className="text-sm text-earth-600 mt-1">Thanh toán bằng ETH, MATIC, BNB hoặc stablecoin</p>
+                        
+                        {/* Network & Token Selection - Show when blockchain is selected */}
+                        {watchPaymentMethod === 'blockchain' && (
+                          <div className="mt-4 space-y-4 p-4 bg-purple-50 rounded-lg" onClick={(e) => e.stopPropagation()}>
+                            <div>
+                              <label className="block text-sm font-medium text-earth-700 mb-2">
+                                Chọn mạng blockchain
+                              </label>
+                              <select
+                                value={selectedNetwork}
+                                onChange={(e) => {
+                                  setSelectedNetwork(e.target.value);
+                                  // Reset token when network changes
+                                  setSelectedToken('ETH');
+                                }}
+                                className="w-full px-3 py-2 border border-purple-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent bg-white"
+                              >
+                                <optgroup label="Testnet (Thử nghiệm)">
+                                  <option value="sepolia">Sepolia Testnet (ETH)</option>
+                                  <option value="mumbai">Polygon Mumbai (MATIC)</option>
+                                  <option value="bscTestnet">BSC Testnet (BNB)</option>
+                                </optgroup>
+                                <optgroup label="Mainnet (Thực)">
+                                  <option value="ethereum">Ethereum Mainnet</option>
+                                  <option value="polygon">Polygon Mainnet</option>
+                                  <option value="bsc">BNB Smart Chain</option>
+                                </optgroup>
+                              </select>
+                            </div>
+                            
+                            <div>
+                              <label className="block text-sm font-medium text-earth-700 mb-2">
+                                Chọn token thanh toán
+                              </label>
+                              <select
+                                value={selectedToken}
+                                onChange={(e) => setSelectedToken(e.target.value)}
+                                className="w-full px-3 py-2 border border-purple-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent bg-white"
+                              >
+                                <option value="ETH">
+                                  {selectedNetwork.includes('polygon') || selectedNetwork === 'mumbai' 
+                                    ? 'MATIC (Native)' 
+                                    : selectedNetwork.includes('bsc') 
+                                      ? 'BNB (Native)' 
+                                      : 'ETH (Native)'}
+                                </option>
+                                <option value="USDT">USDT (Stablecoin)</option>
+                                <option value="USDC">USDC (Stablecoin)</option>
+                              </select>
+                            </div>
+
+                            <div className="text-xs text-purple-600 bg-purple-100 p-2 rounded">
+                              <strong>💡 Gợi ý:</strong> Nên chọn Testnet để thử nghiệm trước khi dùng Mainnet
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </label>
                   </div>
@@ -340,7 +454,8 @@ const CheckoutPage = () => {
                   <p className="text-earth-600">Mã đơn hàng: <span className="font-bold">{createdOrder.orderNumber}</span></p>
                 </div>
 
-                {paymentQR && (
+                {/* QR Payment */}
+                {paymentQR && createdOrder.paymentMethod !== 'blockchain' && (
                   <div className="text-center">
                     <h3 className="text-lg font-bold text-earth-900 mb-4">Quét mã QR để thanh toán</h3>
                     <div className="bg-white p-6 rounded-xl border-2 border-earth-200 inline-block mb-4">
@@ -370,6 +485,16 @@ const CheckoutPage = () => {
                       Tôi đã thanh toán
                     </button>
                   </div>
+                )}
+
+                {/* Blockchain Payment */}
+                {blockchainPayment && createdOrder.paymentMethod === 'blockchain' && (
+                  <BlockchainPayment
+                    paymentData={blockchainPayment.paymentData}
+                    onPaymentComplete={handleBlockchainPaymentComplete}
+                    onPaymentError={handleBlockchainPaymentError}
+                    isLoading={isProcessingBlockchain}
+                  />
                 )}
               </div>
             )}
