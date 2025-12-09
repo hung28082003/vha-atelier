@@ -126,6 +126,15 @@ export const paymentAPI = {
   getPaymentStatus: (orderId) => api.get(`/payment/${orderId}/status`),
   getPaymentReceipt: (orderId) => api.get(`/payment/${orderId}/receipt`),
   cancelPayment: (orderId, reason) => api.post(`/payment/${orderId}/cancel`, { reason }),
+  
+  // Blockchain Payment API
+  getBlockchainNetworks: () => api.get('/payment/blockchain/networks'),
+  generateBlockchainPayment: (orderId, { network, token }) => 
+    api.post(`/payment/${orderId}/blockchain`, { network, token }),
+  verifyBlockchainPayment: (orderId, transactionHash) => 
+    api.post(`/payment/${orderId}/blockchain/verify`, { transactionHash }),
+  getBlockchainPaymentStatus: (orderId) => api.get(`/payment/${orderId}/blockchain/status`),
+  getBlockchainPaymentReceipt: (orderId) => api.get(`/payment/${orderId}/blockchain/receipt`),
 };
 
 // Chatbot API
